@@ -65,8 +65,11 @@ function fromHtml(html,base){
   if(!thumb){for(const m of html.matchAll(/<video\b[^>]*>/gi)){const a=attrs(m[0]);if(a.poster){thumb=a.poster;break}}}
   if(!thumb){for(const m of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){try{const walk=(v,depth=0)=>{if(!v||typeof v!=='object'||depth>8)return '';if(v['@type']==='VideoObject'||(Array.isArray(v['@type'])&&v['@type'].includes('VideoObject'))){const t=v.thumbnailUrl;return typeof t==='string'?t:Array.isArray(t)?t.find(x=>typeof x==='string')||'':''}for(const x of Object.values(v)){const t=walk(x,depth+1);if(t)return t}return ''};thumb=walk(JSON.parse(m[1]));if(thumb)break}catch{}}}
   try {if(thumb)thumb=new URL(thumb,base).href;if(!/^https?:/.test(thumb))thumb=''}catch{thumb=''}
-  const title=meta['og:title']||meta['twitter:title']||decode(rawTitle)||'';
-  return {title:title.slice(0,500),thumb,description:(meta['og:description']||meta['twitter:description']||meta.description||'').slice(0,1000),site:(meta['og:site_name']||new URL(base).hostname.replace(/^www\./,'')).slice(0,100)};
+  let video=null;for(const m of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){try{const walk=(v,d=0)=>{if(!v||typeof v!=='object'||d>10)return null;if([v['@type']].flat().includes('VideoObject'))return v;for(const x of Object.values(v)){const r=walk(x,d+1);if(r)return r}return null};video=walk(JSON.parse(m[1]));if(video)break}catch{}}
+  const str=v=>typeof v==='string'?decode(v):Array.isArray(v)?v.filter(x=>typeof x==='string').map(decode).join(', '):'';
+  const category=str(video?.genre)||str(video?.articleSection)||meta['video:category']||meta['article:section']||meta['category']||'';
+  const title=str(video?.name)||meta['og:title']||meta['twitter:title']||decode(rawTitle)||'';
+  return {title:title.slice(0,500),thumb,category:category.slice(0,200),description:(str(video?.description)||meta['og:description']||meta['twitter:description']||meta.description||'').slice(0,1000),site:(meta['og:site_name']||new URL(base).hostname.replace(/^www\./,'')).slice(0,100)};
 }
 function youtubeId(u){const h=u.hostname.replace(/^www\./,'');return h==='youtu.be'?u.pathname.split('/')[1]:['youtube.com','m.youtube.com','youtube-nocookie.com'].includes(h)?u.searchParams.get('v')||u.pathname.match(/\/(?:shorts|embed|live)\/([^/?]+)/)?.[1]:null}
 export async function readMetadata(raw){
