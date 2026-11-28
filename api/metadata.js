@@ -33,7 +33,7 @@ async function readUrl(raw, depth=0) {
   const mod=u.protocol==='https:'?https:http;
   return await new Promise((resolve,reject)=>{
     const request=mod.get(u,{headers:{'User-Agent':'Mozilla/5.0 (compatible; VideoLibraryPreview/1.0)','Accept':'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.1','Accept-Encoding':'identity'},lookup:async(host,opts,cb)=>{
-      try {const records=await dns.lookup(host,{all:true});if(!records.length||records.some(r=>!publicIP(r.address)))throw Error('Indirizzo non pubblico');const chosen=records[0];cb(null,chosen.address,chosen.family);}catch(e){cb(e)}
+      try {const records=await dns.lookup(host,{all:true});if(!records.length||records.some(r=>!publicIP(r.address)))throw Error('Indirizzo non pubblico');const chosen=records[0];if(opts.all)cb(null,[chosen]);else cb(null,chosen.address,chosen.family);}catch(e){cb(e)}
     }},resp=>{
       const status=resp.statusCode||0;
       if(status>=300&&status<400&&resp.headers.location){resp.resume();let next;try{next=new URL(resp.headers.location,u).href}catch(e){reject(e);return}readUrl(next,depth+1).then(resolve,reject);return}
@@ -42,7 +42,7 @@ async function readUrl(raw, depth=0) {
       if(ct&&!/(html|json|text\/plain)/.test(ct)){resp.resume();reject(Error('Risorsa non testuale'));return}
       let size=0;const chunks=[];
       resp.on('data',chunk=>{size+=chunk.length;if(size<=800000)chunks.push(chunk);else resp.destroy()});
-      resp.on('end',()=>resolve({body:Buffer.concat(chunks).toString('utf8'),type:ct}));
+      resp.on('end',()=>resolve({body:Buffer.concat(chunks).toString('utf8'),type:ct,finalUrl:u.href}));
       resp.on('error',reject);
     });
     request.setTimeout(5000,()=>request.destroy(Error('Timeout')));
@@ -60,7 +60,9 @@ function attrs(tag){const result={};for(const m of tag.matchAll(/([\w:-]+)\s*=\s
 function fromHtml(html,base){
   const meta={};for(const m of html.matchAll(/<meta\b[^>]*>/gi)){const a=attrs(m[0]),name=(a.property||a.name||'').toLowerCase();if(name&&a.content&&!meta[name])meta[name]=a.content}
   const rawTitle=/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1];
-  let thumb=meta['og:image:secure_url']||meta['og:image']||meta['twitter:image']||'';
+  let thumb=meta['og:image:secure_url']||meta['og:image']||meta['twitter:image']||meta['twitter:image:src']||meta['og:image:url']||meta['thumbnail']||'';
+  if(!thumb)for(const m of html.matchAll(/<link\b[^>]*>/gi)){const a=attrs(m[0]);if(a.rel==='image_src'&&a.href){thumb=a.href;break}}
+  if(!thumb){for(const m of html.matchAll(/<video\b[^>]*>/gi)){const a=attrs(m[0]);if(a.poster){thumb=a.poster;break}}}
   try {if(thumb)thumb=new URL(thumb,base).href;if(!/^https?:/.test(thumb))thumb=''}catch{thumb=''}
   const title=meta['og:title']||meta['twitter:title']||decode(rawTitle)||'';
   return {title:title.slice(0,500),thumb,description:(meta['og:description']||meta['twitter:description']||meta.description||'').slice(0,1000),site:(meta['og:site_name']||new URL(base).hostname.replace(/^www\./,'')).slice(0,100)};
@@ -75,6 +77,6 @@ export async function readMetadata(raw){
   else if(['vimeo.com','player.vimeo.com'].includes(host))oembed='https://vimeo.com/api/oembed.json?url='+encodeURIComponent(raw);
   else if(['tiktok.com','m.tiktok.com','vm.tiktok.com'].includes(host))oembed='https://www.tiktok.com/oembed?url='+encodeURIComponent(raw);
   if(oembed)try{const {body}=await readUrl(oembed);const d=JSON.parse(body);if(d.title)return {title:decode(d.title).slice(0,500),thumb:typeof d.thumbnail_url==='string'&&/^https?:\/\//i.test(d.thumbnail_url)?d.thumbnail_url:fallback.thumb||'',description:'',site:decode(d.provider_name||host).slice(0,100)}}catch{}
-  try {const {body}=await readUrl(raw);const meta=fromHtml(body,raw);return {...fallback,...meta,thumb:meta.thumb||fallback.thumb||''}}
-  catch {return {title:'',thumb:fallback.thumb||'',description:'',site:fallback.site||host}}
+  try {const {body,finalUrl}=await readUrl(raw);const meta=fromHtml(body,finalUrl);return {...fallback,...meta,thumb:meta.thumb||fallback.thumb||''}}
+  catch(e) {return {title:'',thumb:fallback.thumb||'',description:'',site:fallback.site||host,error:String(e.code||e.message).slice(0,100)}}
 }
