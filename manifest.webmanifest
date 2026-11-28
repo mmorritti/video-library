@@ -1,0 +1,1 @@
+{"name":"Video Library","short_name":"Video Library","start_url":"./","scope":"./","display":"standalone","background_color":"#10151e","theme_color":"#10151e","icons":[{"src":"icon.png","sizes":"192x192","type":"image/png"},{"src":"icon512.png","sizes":"512x512","type":"image/png"}]}
