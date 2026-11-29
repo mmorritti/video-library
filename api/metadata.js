@@ -88,6 +88,8 @@ export async function readMetadata(raw){
   else if(['vimeo.com','player.vimeo.com'].includes(host))oembed='https://vimeo.com/api/oembed.json?url='+encodeURIComponent(raw);
   else if(['tiktok.com','m.tiktok.com','vm.tiktok.com'].includes(host))oembed='https://www.tiktok.com/oembed?url='+encodeURIComponent(raw);
   if(oembed)try{const {body}=await readUrl(oembed);const d=JSON.parse(body);if(d.title)return {title:decode(d.title).slice(0,500),thumb:typeof d.thumbnail_url==='string'&&/^https?:\/\//i.test(d.thumbnail_url)?d.thumbnail_url:fallback.thumb||'',description:'',site:decode(d.provider_name||host).slice(0,100)}}catch{}
-  try {const {body,finalUrl}=await readUrl(raw);const meta=fromHtml(body,finalUrl);return {...fallback,...meta,thumb:meta.thumb||fallback.thumb||'',...(!meta.thumb&&!fallback.thumb?{error:'Nessuna immagine nei metadati'}:{})}}
+  try {const {body,finalUrl}=await readUrl(raw);const meta=fromHtml(body,finalUrl);
+    if(!meta.title){for(const match of body.matchAll(/<link\b[^>]*>/gi)){const a=attrs(match[0]);if(a.rel!=='alternate'||a.type!=='application/json+oembed'||!a.href)continue;try{const endpoint=new URL(a.href,finalUrl);if(endpoint.origin!==new URL(finalUrl).origin)continue;const response=await readUrl(endpoint.href);const d=JSON.parse(response.body);if(typeof d.title==='string'&&d.title.trim()&&d.title.trim().toLowerCase()!==String(d.provider_name||host).toLowerCase()){meta.title=decode(d.title).slice(0,500);meta.diagnostics=[{source:'oEmbed',title:meta.title,rejected:false},...(meta.diagnostics||[])];if(!meta.thumb&&typeof d.thumbnail_url==='string'&&/^https?:\/\//i.test(d.thumbnail_url))meta.thumb=d.thumbnail_url} }catch{}break}}
+    return {...fallback,...meta,thumb:meta.thumb||fallback.thumb||'',...(!meta.thumb&&!fallback.thumb?{error:'Nessuna immagine nei metadati'}:{})}}
   catch(e) {return {title:'',thumb:fallback.thumb||'',description:'',site:fallback.site||host,error:String(e.code||e.message).slice(0,100)}}
 }
