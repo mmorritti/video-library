@@ -67,7 +67,9 @@ function fromHtml(html,base){
   try {if(thumb)thumb=new URL(thumb,base).href;if(!/^https?:/.test(thumb))thumb=''}catch{thumb=''}
   let video=null;for(const m of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){try{const walk=(v,d=0)=>{if(!v||typeof v!=='object'||d>10)return null;if([v['@type']].flat().includes('VideoObject'))return v;for(const x of Object.values(v)){const r=walk(x,d+1);if(r)return r}return null};video=walk(JSON.parse(m[1]));if(video)break}catch{}}
   const str=v=>typeof v==='string'?decode(v):Array.isArray(v)?v.filter(x=>typeof x==='string').map(decode).join(', '):'';
-  const category=str(video?.genre)||str(video?.articleSection)||meta['video:category']||meta['article:section']||meta['category']||'';
+  const list=v=>(Array.isArray(v)?v:[v]).flatMap(x=>typeof x==='string'?x.split(/[,;]/):x&&typeof x.name==='string'?[x.name]:[]).map(decode).filter(Boolean);
+  const actors=[...new Set(list(video?.actor))].slice(0,30);
+  const category=[...new Set([...list(video?.genre),...list(video?.articleSection),...list(meta['video:category']),...list(meta['article:section']),...list(meta['category'])])].slice(0,30).join(', ');
   const site=meta['og:site_name']||new URL(base).hostname.replace(/^www\./,'');
   const norm=s=>decode(s).toLowerCase().replace(/[^a-z0-9\p{L}]+/gu,' ').trim();
   const generic=s=>{const n=norm(s);return !n||n===norm(site)||n===norm(new URL(base).hostname)||n===norm(new URL(base).hostname.split('.').slice(-2,-1)[0])||/^(video|watch|watch video|video player|player|home|homepage|untitled|embed|loading|access denied|just a moment|streaming|play video|senza titolo|video online)$/.test(n)};
@@ -76,7 +78,7 @@ function fromHtml(html,base){
   candidates.push(['HTML title',decode(rawTitle)]);
   const diagnostics=candidates.filter(x=>x[1]).map(([source,value])=>{let title=decode(value);for(const sep of [' | ',' - ',' — ',' – ']){const parts=title.split(sep);if(parts.length>1&&norm(parts.at(-1))===norm(site))title=parts.slice(0,-1).join(sep);else if(parts.length>1&&norm(parts[0])===norm(site))title=parts.slice(1).join(sep)}return {source,title:title.slice(0,500),rejected:generic(title)}});
   const title=diagnostics.find(x=>!x.rejected)?.title||'';
-  return {title:title.slice(0,500),diagnostics,thumb,category:category.slice(0,200),description:(str(video?.description)||meta['og:description']||meta['twitter:description']||meta.description||'').slice(0,1000),site:(meta['og:site_name']||new URL(base).hostname.replace(/^www\./,'')).slice(0,100)};
+  return {title:title.slice(0,500),diagnostics,thumb,actors,category:category.slice(0,2000),description:(str(video?.description)||meta['og:description']||meta['twitter:description']||meta.description||'').slice(0,1000),site:(meta['og:site_name']||new URL(base).hostname.replace(/^www\./,'')).slice(0,100)};
 }
 function youtubeId(u){const h=u.hostname.replace(/^www\./,'');return h==='youtu.be'?u.pathname.split('/')[1]:['youtube.com','m.youtube.com','youtube-nocookie.com'].includes(h)?u.searchParams.get('v')||u.pathname.match(/\/(?:shorts|embed|live)\/([^/?]+)/)?.[1]:null}
 export async function readMetadata(raw){
