@@ -58,7 +58,7 @@ function decode(s='') {
 }
 function attrs(tag){const result={};for(const m of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g))result[m[1].toLowerCase()]=decode(m[2]??m[3]??m[4]);return result}
 function fromHtml(html,base){
-  const meta={};for(const m of html.matchAll(/<meta\b[^>]*>/gi)){const a=attrs(m[0]),name=(a.property||a.name||'').toLowerCase();if(name&&a.content&&!meta[name])meta[name]=a.content}
+  const meta={};for(const m of html.matchAll(/<meta\b[^>]*>/gi)){const a=attrs(m[0]),name=(a.property||a.name||a.itemprop||'').toLowerCase();if(name&&a.content&&!meta[name])meta[name]=a.content}
   const rawTitle=/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1];
   let thumb=meta['og:image:secure_url']||meta['og:image']||meta['twitter:image']||meta['twitter:image:src']||meta['og:image:url']||meta['thumbnail']||'';
   if(!thumb)for(const m of html.matchAll(/<link\b[^>]*>/gi)){const a=attrs(m[0]);if(a.rel==='image_src'&&a.href){thumb=a.href;break}}
@@ -68,8 +68,15 @@ function fromHtml(html,base){
   let video=null;for(const m of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){try{const walk=(v,d=0)=>{if(!v||typeof v!=='object'||d>10)return null;if([v['@type']].flat().includes('VideoObject'))return v;for(const x of Object.values(v)){const r=walk(x,d+1);if(r)return r}return null};video=walk(JSON.parse(m[1]));if(video)break}catch{}}
   const str=v=>typeof v==='string'?decode(v):Array.isArray(v)?v.filter(x=>typeof x==='string').map(decode).join(', '):'';
   const category=str(video?.genre)||str(video?.articleSection)||meta['video:category']||meta['article:section']||meta['category']||'';
-  const title=str(video?.name)||meta['og:title']||meta['twitter:title']||decode(rawTitle)||'';
-  return {title:title.slice(0,500),thumb,category:category.slice(0,200),description:(str(video?.description)||meta['og:description']||meta['twitter:description']||meta.description||'').slice(0,1000),site:(meta['og:site_name']||new URL(base).hostname.replace(/^www\./,'')).slice(0,100)};
+  const site=meta['og:site_name']||new URL(base).hostname.replace(/^www\./,'');
+  const norm=s=>decode(s).toLowerCase().replace(/[^a-z0-9\p{L}]+/gu,' ').trim();
+  const generic=s=>{const n=norm(s);return !n||n===norm(site)||n===norm(new URL(base).hostname)||n===norm(new URL(base).hostname.split('.').slice(-2,-1)[0])||/^(video|watch|watch video|video player|player|home|homepage|untitled|embed|loading|access denied|just a moment|streaming|play video|senza titolo|video online)$/.test(n)};
+  const candidates=[['VideoObject.name',str(video?.name)],['video:title',meta['video:title']],['itemprop name',meta.name],['Open Graph',meta['og:title']],['Twitter',meta['twitter:title']]];
+  for(const m of html.matchAll(/["']?(videoTitle|video_title|mediaTitle|media_title)["']?\s*:\s*("(?:\\.|[^"\\])*")/gi)){try{candidates.splice(2,0,['Player '+m[1],JSON.parse(m[2])])}catch{}if(candidates.length>20)break}
+  candidates.push(['HTML title',decode(rawTitle)]);
+  const diagnostics=candidates.filter(x=>x[1]).map(([source,value])=>{let title=decode(value);for(const sep of [' | ',' - ',' — ',' – ']){const parts=title.split(sep);if(parts.length>1&&norm(parts.at(-1))===norm(site))title=parts.slice(0,-1).join(sep);else if(parts.length>1&&norm(parts[0])===norm(site))title=parts.slice(1).join(sep)}return {source,title:title.slice(0,500),rejected:generic(title)}});
+  const title=diagnostics.find(x=>!x.rejected)?.title||'';
+  return {title:title.slice(0,500),diagnostics,thumb,category:category.slice(0,200),description:(str(video?.description)||meta['og:description']||meta['twitter:description']||meta.description||'').slice(0,1000),site:(meta['og:site_name']||new URL(base).hostname.replace(/^www\./,'')).slice(0,100)};
 }
 function youtubeId(u){const h=u.hostname.replace(/^www\./,'');return h==='youtu.be'?u.pathname.split('/')[1]:['youtube.com','m.youtube.com','youtube-nocookie.com'].includes(h)?u.searchParams.get('v')||u.pathname.match(/\/(?:shorts|embed|live)\/([^/?]+)/)?.[1]:null}
 export async function readMetadata(raw){
